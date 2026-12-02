@@ -113,12 +113,17 @@ bool Enter(Mode mode) {
     s_mode = mode;
     s_waiting_reel = false;
     // 自动抛竿：进模式后先等 BRIDGE_REEL_FIRST_CAST_MS（切窗口/摆好光标的
-    // 时间），然后自动按一次动作条格位抛第一竿。
+    // 时间），然后自动抛第一竿（默认左键点水面，CAST_USE_MOUSE=0 时按动作条格位）。
     s_first_cast_pending = (mode == Mode::kOn && BRIDGE_REEL_AUTO_CAST);
     s_cast_at_ms = now_ms();
     if (s_first_cast_pending) {
+#if BRIDGE_REEL_CAST_USE_MOUSE
+        ESP_LOGI(TAG, "第一竿将在 %d ms 后自动抛出（左键点水面），请切回游戏、确认光标在水面上",
+                 (int)BRIDGE_REEL_FIRST_CAST_MS);
+#else
         ESP_LOGI(TAG, "第一竿将在 %d ms 后自动抛出（动作条 1 号格 / CAST_KEY=0x%02X），请切回游戏",
                  (int)BRIDGE_REEL_FIRST_CAST_MS, (unsigned)BRIDGE_REEL_CAST_KEY);
+#endif
     }
     ESP_LOGI(TAG, "钓鱼模式 ON (%s)", mode == Mode::kCalibrating ? "calibrating" : "active");
     bridge_hal_set_status("钓鱼ON");
@@ -213,16 +218,22 @@ bool UsingMouse() { return s_use_mouse; }
 // ---------------------------------------------------------------------------
 // 抛竿（自动循环 / 手动代抛）
 // ---------------------------------------------------------------------------
-// 发一次抛竿键。走键盘键位（动作条格位），不碰鼠标 —— 收杆如果是左键，
-// 光标必须一直停在浮标上，抛竿绝不能动光标。
+// 发一次抛竿。默认走鼠标左键单击（插件把左键绑成抛竿快捷键，点水面抛竿）；
+// CAST_USE_MOUSE=0 时走键盘键位（动作条格位）。两种都不移动光标 ——
+// 光标停在哪儿就点/按哪儿，收杆如果是左键，光标要一直停在浮标附近水面上。
 static bool SendCast(const char* why) {
     if (!ble_hid_connected()) {
         ESP_LOGE(TAG, "[%s] BLE 未连接，抛不出去", why);
         return false;
     }
+#if BRIDGE_REEL_CAST_USE_MOUSE
+    bool ok = ble_hid_mouse_click(BLE_HID_MOUSE_LEFT, (uint16_t)BRIDGE_REEL_CLICK_HOLD_MS);
+    ESP_LOGI(TAG, "[%s] 抛竿左键单击 %s", why, ok ? "已发" : "失败");
+#else
     bool ok = ble_hid_tap_key((uint8_t)BRIDGE_REEL_CAST_KEY, (uint16_t)BRIDGE_REEL_CAST_HOLD_MS);
     ESP_LOGI(TAG, "[%s] 抛竿键 0x%02X %s", why,
              (unsigned)BRIDGE_REEL_CAST_KEY, ok ? "已发" : "失败");
+#endif
     return ok;
 }
 

@@ -179,14 +179,21 @@
 #endif
 
 // ---- 自动抛竿（全挂机循环） ----
-// 1 = 收杆后自动抛下一竿（默认）。抛竿动作 = 按 BRIDGE_REEL_CAST_KEY。
-//     游戏侧唯一要求：**把"钓鱼"技能拖到动作条 1 号格**（默认键位数字 1）。
-//     抛竿走键盘键、不碰光标 —— 光标全程停在浮标落点上等收杆。
+// 1 = 收杆后自动抛下一竿（默认）。抛竿动作见下面的 BRIDGE_REEL_CAST_USE_MOUSE。
 // 0 = 只自动收杆，每竿自己抛；钓鱼中【短按下拨】可让板子代抛一竿。
 #ifndef BRIDGE_REEL_AUTO_CAST
 #define BRIDGE_REEL_AUTO_CAST 1
 #endif
-// 抛竿用的键（HID Usage）：0x1E = 数字 1，0x1F = 2，0x14 = Q。
+// ---- 抛竿动作：鼠标左键 还是 键盘按键 ----
+// 1 = 鼠标左键单击（默认）。魔兽里装了钓鱼插件、把左键绑成抛竿快捷键时走这条：
+//     点水面就能抛竿。光标停在哪儿就点哪儿（幻珠不移动光标），
+//     抛竿前确认光标在水面上，别停在技能条/UI 上。
+// 0 = 键盘按键（用下面的 BRIDGE_REEL_CAST_KEY）。没装插件时走这条：
+//     游戏侧要求把"钓鱼"技能拖到动作条格位（默认 1 号格 = 数字 1）。
+#ifndef BRIDGE_REEL_CAST_USE_MOUSE
+#define BRIDGE_REEL_CAST_USE_MOUSE 1
+#endif
+// 抛竿用的键（HID Usage，仅 CAST_USE_MOUSE=0 时用）：0x1E = 数字 1，0x1F = 2，0x14 = Q。
 // 游戏里把钓鱼技能放在哪个动作条格位，这里就填对应的键。
 #ifndef BRIDGE_REEL_CAST_KEY
 #define BRIDGE_REEL_CAST_KEY 0x1E   // 键盘 1
