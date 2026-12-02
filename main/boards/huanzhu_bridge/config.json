@@ -4,7 +4,14 @@
     "builds": [
         {
             "name": "huanzhu-bridge",
-            "sdkconfig_append": ["CONFIG_USE_MULTILINE_CHAT_MESSAGE=y"]
+            "sdkconfig_append": [
+                "CONFIG_USE_MULTILINE_CHAT_MESSAGE=y",
+                "CONFIG_BT_ENABLED=y",
+                "CONFIG_BT_NIMBLE_ENABLED=y",
+                "CONFIG_BT_NIMBLE_HID_SERVICE=y",
+                "CONFIG_BT_NIMBLE_SVC_HID_MAX_RPTS=4",
+                "CONFIG_BT_NIMBLE_SVC_HID_MAX_INSTANCES=1"
+            ]
         }
     ]
 }

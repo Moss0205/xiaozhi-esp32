@@ -139,4 +139,47 @@
 // 新对话开始会直接替换它。0 = 不停留（播完立刻回"你好MOSS"，旧行为）。
 #define BRIDGE_SUBTITLE_HOLD_MINUTES 3
 
+// ---------------- 钓鱼模式（咬钩自动收杆） ----------------
+// 检测目标频率：先钓鱼标定模式（Calibrating）跑一次，看串口 [spectrum]
+// 打印的 TOP5，把最强的那个填进来。WoW 咬钩音主频随音效版本约 800~2500Hz。
+#ifndef BRIDGE_REEL_TARGET_HZ
+#define BRIDGE_REEL_TARGET_HZ 1000
+#endif
+// 触发冷却：命中一次后的静默期，防止一声叮咚连放
+#ifndef BRIDGE_REEL_COOLDOWN_MS
+#define BRIDGE_REEL_COOLDOWN_MS 700
+#endif
+// ---- 拟人收杆延迟区间（重点参数，改这里就够了） ----
+// 语义：从"检测到咬钩音"到"发出空格"之间插一段随机等待。
+// 依据：人对手/鼠标的简单听觉反应时 200~300ms，带判断（听见 → 确认 → 按）
+//       普遍 350~900ms，直方图单峰右拖（长尾在慢侧）。
+// 默认 [350, 900]ms，峰值偏快侧，另有 10% 概率追加 200~500ms 长尾。
+//
+// ★ 上限别贪大：咬钩后有"鱼跑掉"的收杆窗口，长尾+主体最多 1400ms，
+//   留足余量。想更保守就把 MAX 调到 700、长尾概率调到 0.04。
+//   下限别低于 300（太整齐反而是特征）。
+#ifndef BRIDGE_REEL_MIN_MS
+#define BRIDGE_REEL_MIN_MS 350
+#endif
+#ifndef BRIDGE_REEL_MAX_MS
+#define BRIDGE_REEL_MAX_MS 900
+#endif
+#ifndef BRIDGE_REEL_LONG_TAIL_MAX
+#define BRIDGE_REEL_LONG_TAIL_MAX 500
+#endif
+#ifndef BRIDGE_REEL_LONG_TAIL_PROB
+#define BRIDGE_REEL_LONG_TAIL_PROB 0.10f
+#endif
+
+// ---- 收杆按键 ----
+// HID Usage ID（不是 ASCII）：空格 = 0x2C，F = 0x09，E = 0x08，1 = 0x1E，2 = 0x1F。
+// 游戏里把"与目标互动 / 拾取"绑到这个键就行；改这边等于换键，不用动代码。
+#ifndef BRIDGE_REEL_KEY_CODE
+#define BRIDGE_REEL_KEY_CODE 0x2C   // Space
+#endif
+// 按下保持时长：60ms 足够被客户端识别，太短有丢键风险。
+#ifndef BRIDGE_REEL_KEY_HOLD_MS
+#define BRIDGE_REEL_KEY_HOLD_MS 60
+#endif
+
 #endif  // _BRIDGE_CONFIG_H_

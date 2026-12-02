@@ -1206,6 +1206,10 @@ endif()
 
 if(CONFIG_BOARD_TYPE_HUANZHU_BRIDGE)
     # 桥接版：ADC 组件 + HTTP 客户端（bridge_client 用）
+    # 注意：MAIN_PRIV_REQUIRES_EXTRA 在这里加 esp_hid 是无效的 —— IDF 6.1
+    # 收集组件依赖时跑的是脚本模式，那里 CONFIG_* 全是空，board 的 if 块
+    # 根本不执行（这就是 v5 里 esp_http_client 也一直没进构建的原因）；
+    # 所以 esp_hid 必须写在下面 PRIV_REQUIRES 的字面列表里才生效。
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_adc esp_http_client)
     # 桥接版用自己的入口 bridge_main.cc，上游 main.cc（Application::Run 事件循环）移除
     list(REMOVE_ITEM SOURCES "main.cc")
@@ -1236,6 +1240,8 @@ idf_component_register(SRCS ${SOURCES}
                         console
                         efuse
                         bt
+                        esp_hid  # 钓鱼收杆 BLE HID（ble_hid_keyboard.cc 用 esp_hidd.h；见上，
+                                 # 不能只加进 MAIN_PRIV_REQUIRES_EXTRA，那条路不生效）
                         fatfs
                         xiaozhi-fonts
                         ${MAIN_PRIV_REQUIRES_EXTRA}

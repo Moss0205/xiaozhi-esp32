@@ -5,6 +5,7 @@
 #include "bridge_client.h"
 #include "bridge_config.h"
 #include "bridge_hal.h"
+#include "fishing_mode.h"  // 钓鱼模式（2026-12-02）：咬钩检测 + BLE HID 自动收杆
 
 #include <esp_log.h>
 #include <esp_heap_caps.h>
@@ -410,7 +411,16 @@ static void key_task(void* arg) {
 
 // 按键语义（bridge_config.h 的最终表；方向映射只由 KEY_*_GPIO 三行决定）。
 // 2026-11-18 按键重分配：上/下拨短按切屏（只在 IDLE），中键短按“听/想”切换。
+// 2026-12-02 钓鱼模式：挂机时只有“中间短按退出”有效，其余全部忽略，
+// 防止钓鱼挂机时误触把对话状态机搅乱。
 static void on_key_short(int idx) {
+    if (fishing::Active()) {
+        if (idx == 1) {
+            ESP_LOGI(TAG, "key PRESS short: exit fishing");
+            fishing::Exit();
+        }
+        return;
+    }
     if (idx == 0) {  // 上拨短按：下一个屏（只在 IDLE；对话中忽略）
         if (g_state == ST_IDLE) {
             info_screen_t next = (info_screen_t)((g_screen + 1) % SCR_COUNT);
@@ -454,6 +464,23 @@ static void on_key_short(int idx) {
 }
 
 static void on_key_long(int idx) {
+    // 2026-12-02 钓鱼开关绑在“下拨长按”：
+    // 钓鱼中下拨长按 = 退出（也可中间短按退出）；空闲时下拨长按 = 进钓鱼挂机。
+    // 钓鱼中其它长按一律忽略；对话中（非 IDLE）下拨长按仍是音量 -10（v5 行为）。
+    if (fishing::Active()) {
+        if (idx == 2) {
+            ESP_LOGI(TAG, "key DOWN long: exit fishing");
+            fishing::Exit();
+        }
+        return;
+    }
+    if (idx == 2 && g_state == ST_IDLE) {
+        ESP_LOGI(TAG, "key DOWN long: enter fishing");
+        if (!fishing::Enter(fishing::Mode::kOn)) {
+            ESP_LOGE(TAG, "fishing enter failed (BLE), keep normal mode");
+        }
+        return;
+    }
     if (idx == 0) {
         if (g_volume + BRIDGE_VOLUME_STEP <= 100) g_volume += BRIDGE_VOLUME_STEP;
         ESP_LOGI(TAG, "key UP long: volume %d", g_volume);
@@ -469,7 +496,9 @@ static void on_key_long(int idx) {
 }
 
 // 中间按住 3 秒：重启（按住中立即触发，不用松开）。上/下拨没有 3 秒语义。
+// 钓鱼挂机时忽略（先中间短按退出钓鱼，再按 3 秒重启）。
 static void on_key_very_long(int idx) {
+    if (fishing::Active()) return;
     if (idx == 1) {
         ESP_LOGI(TAG, "key PRESS very long (3s): restart");
         bridge_hal_restart();
@@ -622,6 +651,12 @@ static void main_task(void* arg) {
         } else {
             // IDLE / UPLOADING（上传在 RECORDING 分支里同步做完，不会停留）
             if (g_state == ST_IDLE) {
+                // 钓鱼模式轮询（2026-12-02）：挂机时每帧喂 PCM 给检测器；
+                // 命中时 Poll 内部阻塞做拟人延迟，按键任务继续跑
+                // （中间短按 / 下拨长按退出都能响应）。
+                if (fishing::Active()) {
+                    fishing::Poll();
+                }
                 if (g_screen == SCR_CHAT) {
                     // 聊天屏：字幕停留（回复播完后保留几分钟再消失，回"你好MOSS"；
                     // 新对话会替换它）。
