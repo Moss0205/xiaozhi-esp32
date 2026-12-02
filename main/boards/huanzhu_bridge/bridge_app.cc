@@ -411,7 +411,7 @@ static void key_task(void* arg) {
 
 // 按键语义（bridge_config.h 的最终表；方向映射只由 KEY_*_GPIO 三行决定）。
 // 2026-11-18 按键重分配：上/下拨短按切屏（只在 IDLE），中键短按“听/想”切换。
-// 2026-12-02 钓鱼模式：挂机时中间短按退出、上拨短按切收杆动作、
+// 2026-12-02 钓鱼模式：挂机时中间短按退出、上拨短按无动作（键盘收杆模式已删除）、
 // 下拨短按代抛一竿，其余全部忽略，防止误触把对话状态机搅乱。
 static void on_key_short(int idx) {
     if (fishing::Active()) {
@@ -419,9 +419,9 @@ static void on_key_short(int idx) {
             ESP_LOGI(TAG, "key PRESS short: exit fishing");
             fishing::Exit();
         } else if (idx == 0) {
-            // 钓鱼中短按上拨 = 收杆动作在"鼠标左键 / 键盘键"之间切换
-            ESP_LOGI(TAG, "key UP short: toggle reel action");
-            fishing::ToggleAction();
+            // 钓鱼中短按上拨：无动作（2026-12-02 round 4：键盘收杆模式已删除，
+            // 收杆只走鼠标左键，不再切换；误触也不会切错模式）
+            ESP_LOGI(TAG, "key UP short in fishing: ignored");
         } else if (idx == 2) {
             // 钓鱼中短按下拨 = 代抛一竿（自动循环关闭时的手动补抛）
             ESP_LOGI(TAG, "key DOWN short: manual cast");

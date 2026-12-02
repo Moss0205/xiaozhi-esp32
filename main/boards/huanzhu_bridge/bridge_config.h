@@ -157,7 +157,7 @@
 #define BRIDGE_REEL_COOLDOWN_MS 700
 #endif
 // ---- 拟人收杆延迟区间（重点参数，改这里就够了） ----
-// 语义：从"检测到咬钩音"到"发出空格"之间插一段随机等待。
+// 语义：从"检测到咬钩音"到"发出收杆动作（鼠标左键单击）"之间插一段随机等待。
 // 依据：人对手/鼠标的简单听觉反应时 200~300ms，带判断（听见 → 确认 → 按）
 //       普遍 350~900ms，直方图单峰右拖（长尾在慢侧）。
 // 默认 [350, 900]ms，峰值偏快侧，另有 10% 概率追加 200~500ms 长尾。
@@ -179,28 +179,14 @@
 #endif
 
 // ---- 自动抛竿（全挂机循环） ----
-// 1 = 收杆后自动抛下一竿（默认）。抛竿动作见下面的 BRIDGE_REEL_CAST_USE_MOUSE。
+// 1 = 收杆后自动抛下一竿（默认）。抛竿动作 = 鼠标左键单击（点水面）。
 // 0 = 只自动收杆，每竿自己抛；钓鱼中【短按下拨】可让板子代抛一竿。
 #ifndef BRIDGE_REEL_AUTO_CAST
 #define BRIDGE_REEL_AUTO_CAST 1
 #endif
-// ---- 抛竿动作：鼠标左键 还是 键盘按键 ----
-// 1 = 鼠标左键单击（默认）。魔兽里装了钓鱼插件、把左键绑成抛竿快捷键时走这条：
-//     点水面就能抛竿。光标停在哪儿就点哪儿（幻珠不移动光标），
-//     抛竿前确认光标在水面上，别停在技能条/UI 上。
-// 0 = 键盘按键（用下面的 BRIDGE_REEL_CAST_KEY）。没装插件时走这条：
-//     游戏侧要求把"钓鱼"技能拖到动作条格位（默认 1 号格 = 数字 1）。
-#ifndef BRIDGE_REEL_CAST_USE_MOUSE
-#define BRIDGE_REEL_CAST_USE_MOUSE 1
-#endif
-// 抛竿用的键（HID Usage，仅 CAST_USE_MOUSE=0 时用）：0x1E = 数字 1，0x1F = 2，0x14 = Q。
-// 游戏里把钓鱼技能放在哪个动作条格位，这里就填对应的键。
-#ifndef BRIDGE_REEL_CAST_KEY
-#define BRIDGE_REEL_CAST_KEY 0x1E   // 键盘 1
-#endif
-#ifndef BRIDGE_REEL_CAST_HOLD_MS
-#define BRIDGE_REEL_CAST_HOLD_MS 60
-#endif
+// ---- 抛竿动作：鼠标左键单击（唯一；键盘模式已删除） ----
+// 魔兽里装了钓鱼插件、把左键绑成抛竿快捷键：点水面就能抛竿。
+// 光标停在哪儿就点哪儿（幻珠不移动光标），抛竿前确认光标在水面上，别停在技能条/UI 上。
 // 进钓鱼模式后多少 ms 抛第一竿（给你切回游戏窗口留时间）
 #ifndef BRIDGE_REEL_FIRST_CAST_MS
 #define BRIDGE_REEL_FIRST_CAST_MS 4000
@@ -225,28 +211,13 @@
 #define BRIDGE_REEL_CALIBRATE 0
 #endif
 
-// ---- 收杆动作：鼠标左键 还是 键盘按键 ----
-// 1 = 鼠标左键单击（默认）。钓鱼是"左键抛竿、左键收杆"的玩法就走这条：
-//     WoW 收杆本质是对浮标做一次左键交互，键盘按键根本按不到。
-//     挂机前把光标停在浮标上；幻珠不会移动光标，光标在哪儿就点哪儿。
-// 0 = 键盘按键（用下面的 BRIDGE_REEL_KEY_CODE），适合把"与目标互动"绑到键位的人。
-#ifndef BRIDGE_REEL_USE_MOUSE
-#define BRIDGE_REEL_USE_MOUSE 1
-#endif
+// ---- 收杆动作：鼠标左键单击（唯一；键盘模式已删除） ----
+// 钓鱼是"左键抛竿、左键收杆"的玩法：WoW 收杆本质是对浮标做一次左键交互，
+// 键盘按键根本按不到。挂机前把光标停在浮标上；幻珠不会移动光标，
+// 光标在哪儿就点哪儿。
 // 鼠标按下的保持时长。40ms 足够被 WoW 识别；太短（<15ms）客户端可能丢点击。
 #ifndef BRIDGE_REEL_CLICK_HOLD_MS
 #define BRIDGE_REEL_CLICK_HOLD_MS 40
-#endif
-
-// ---- 键盘收杆键（BRIDGE_REEL_USE_MOUSE = 0 时才用）----
-// HID Usage ID（不是 ASCII）：空格 = 0x2C，F = 0x09，E = 0x08，1 = 0x1E，2 = 0x1F。
-// 游戏里把"与目标互动 / 拾取"绑到这个键就行；改这边等于换键，不用动代码。
-#ifndef BRIDGE_REEL_KEY_CODE
-#define BRIDGE_REEL_KEY_CODE 0x2C   // Space
-#endif
-// 按下保持时长：60ms 足够被客户端识别，太短有丢键风险。
-#ifndef BRIDGE_REEL_KEY_HOLD_MS
-#define BRIDGE_REEL_KEY_HOLD_MS 60
 #endif
 
 #endif  // _BRIDGE_CONFIG_H_

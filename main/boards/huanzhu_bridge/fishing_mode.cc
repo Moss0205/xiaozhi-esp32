@@ -32,9 +32,6 @@ static bool s_detector_ready = false;
 // 触发后锁存：延迟等待期间不再读检测（避免等待期间又命中一次重复排队）
 static bool s_waiting_reel = false;
 
-// 收杆动作：运行时可在"鼠标左键"和"键盘按键"之间切（钓鱼中短按上拨）
-static bool s_use_mouse = (BRIDGE_REEL_USE_MOUSE != 0);
-
 // 抛竿循环状态
 static int64_t s_cast_at_ms = 0;     // 最近一次抛竿（或进模式）的时刻
 static bool s_first_cast_pending = false;
@@ -78,13 +75,12 @@ static void LoadConfig() {
     s_recast_cfg.long_tail_prob = 0.0f;
     ValidateDelayConfig(s_recast_cfg);
 
-    ESP_LOGI(TAG, "config: bands=%d(%s) delay=[%d..%d]ms longtail(max=%d p=%.2f) cooldown=%dms action=%s",
+    ESP_LOGI(TAG, "config: bands=%d(%s) delay=[%d..%d]ms longtail(max=%d p=%.2f) cooldown=%dms action=mouse-left-click",
              s_det.band_count(),
              s_det.band_count() == 1 ? "single" : "auto",
              s_delay_cfg.min_ms, s_delay_cfg.max_ms,
              s_delay_cfg.long_tail_extra_max, s_delay_cfg.long_tail_prob,
-             d.cooldown_ms,
-             s_use_mouse ? "mouse-left-click" : "key");
+             d.cooldown_ms);
     for (int i = 0; i < s_det.band_count(); i++) {
         ESP_LOGI(TAG, "  band[%d] = %.0f Hz", i, s_det.band_hz(i));
     }
@@ -113,17 +109,12 @@ bool Enter(Mode mode) {
     s_mode = mode;
     s_waiting_reel = false;
     // 自动抛竿：进模式后先等 BRIDGE_REEL_FIRST_CAST_MS（切窗口/摆好光标的
-    // 时间），然后自动抛第一竿（默认左键点水面，CAST_USE_MOUSE=0 时按动作条格位）。
+    // 时间），然后自动抛第一竿（左键点水面）。
     s_first_cast_pending = (mode == Mode::kOn && BRIDGE_REEL_AUTO_CAST);
     s_cast_at_ms = now_ms();
     if (s_first_cast_pending) {
-#if BRIDGE_REEL_CAST_USE_MOUSE
         ESP_LOGI(TAG, "第一竿将在 %d ms 后自动抛出（左键点水面），请切回游戏、确认光标在水面上",
                  (int)BRIDGE_REEL_FIRST_CAST_MS);
-#else
-        ESP_LOGI(TAG, "第一竿将在 %d ms 后自动抛出（动作条 1 号格 / CAST_KEY=0x%02X），请切回游戏",
-                 (int)BRIDGE_REEL_FIRST_CAST_MS, (unsigned)BRIDGE_REEL_CAST_KEY);
-#endif
     }
     ESP_LOGI(TAG, "钓鱼模式 ON (%s)", mode == Mode::kCalibrating ? "calibrating" : "active");
     bridge_hal_set_status("钓鱼ON");
@@ -149,7 +140,7 @@ int  HitCount() { return s_hits; }
 void ResetCount() { s_hits = 0; }
 
 // ---------------------------------------------------------------------------
-// 收杆动作（鼠标左键 / 键盘键），Poll 与 TestAction 共用
+// 收杆动作（鼠标左键单击），Poll 与 TestAction 共用
 // ---------------------------------------------------------------------------
 static bool SendAction(const char* why) {
     if (!ble_hid_connected()) {
@@ -158,16 +149,9 @@ static bool SendAction(const char* why) {
         return false;
     }
 
-    bool ok;
-    if (s_use_mouse) {
-        // 左键单击：位移恒 0，光标停在哪儿就点哪儿（挂机前把光标停在浮标上）。
-        ok = ble_hid_mouse_click(BLE_HID_MOUSE_LEFT, (uint16_t)BRIDGE_REEL_CLICK_HOLD_MS);
-        ESP_LOGI(TAG, "[%s] 左键单击 %s", why, ok ? "已发" : "失败");
-    } else {
-        ok = ble_hid_tap_key((uint8_t)BRIDGE_REEL_KEY_CODE, (uint16_t)BRIDGE_REEL_KEY_HOLD_MS);
-        ESP_LOGI(TAG, "[%s] 按键 0x%02X %s", why,
-                 (unsigned)BRIDGE_REEL_KEY_CODE, ok ? "已发" : "失败");
-    }
+    // 左键单击：位移恒 0，光标停在哪儿就点哪儿（挂机前把光标停在浮标上）。
+    bool ok = ble_hid_mouse_click(BLE_HID_MOUSE_LEFT, (uint16_t)BRIDGE_REEL_CLICK_HOLD_MS);
+    ESP_LOGI(TAG, "[%s] 左键单击 %s", why, ok ? "已发" : "失败");
 
     if (!ok) {
         // 鼠标在 BOOT 协议模式下会被 ble_hid_mouse_ready() 挡住，落这里
@@ -201,39 +185,18 @@ void ToggleCalibration() {
     }
 }
 
-void ToggleAction() {
-    s_use_mouse = !s_use_mouse;
-    if (s_use_mouse) {
-        ESP_LOGW(TAG, "收杆动作 -> 鼠标左键（光标停在浮标上；幻珠不移动光标）");
-        bridge_hal_set_status("左键收杆");
-    } else {
-        ESP_LOGW(TAG, "收杆动作 -> 键盘 0x%02X（游戏里把交互键绑到这个键）",
-                 (unsigned)BRIDGE_REEL_KEY_CODE);
-        bridge_hal_set_status("按键收杆");
-    }
-}
-
-bool UsingMouse() { return s_use_mouse; }
-
 // ---------------------------------------------------------------------------
 // 抛竿（自动循环 / 手动代抛）
 // ---------------------------------------------------------------------------
-// 发一次抛竿。默认走鼠标左键单击（插件把左键绑成抛竿快捷键，点水面抛竿）；
-// CAST_USE_MOUSE=0 时走键盘键位（动作条格位）。两种都不移动光标 ——
-// 光标停在哪儿就点/按哪儿，收杆如果是左键，光标要一直停在浮标附近水面上。
+// 发一次抛竿：鼠标左键单击（插件把左键绑成抛竿快捷键，点水面抛竿）。
+// 不移动光标 —— 光标停在哪儿就点哪儿，收杆是左键，光标要一直停在浮标附近水面上。
 static bool SendCast(const char* why) {
     if (!ble_hid_connected()) {
         ESP_LOGE(TAG, "[%s] BLE 未连接，抛不出去", why);
         return false;
     }
-#if BRIDGE_REEL_CAST_USE_MOUSE
     bool ok = ble_hid_mouse_click(BLE_HID_MOUSE_LEFT, (uint16_t)BRIDGE_REEL_CLICK_HOLD_MS);
     ESP_LOGI(TAG, "[%s] 抛竿左键单击 %s", why, ok ? "已发" : "失败");
-#else
-    bool ok = ble_hid_tap_key((uint8_t)BRIDGE_REEL_CAST_KEY, (uint16_t)BRIDGE_REEL_CAST_HOLD_MS);
-    ESP_LOGI(TAG, "[%s] 抛竿键 0x%02X %s", why,
-             (unsigned)BRIDGE_REEL_CAST_KEY, ok ? "已发" : "失败");
-#endif
     return ok;
 }
 
