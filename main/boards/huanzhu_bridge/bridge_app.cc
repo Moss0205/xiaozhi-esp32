@@ -411,13 +411,21 @@ static void key_task(void* arg) {
 
 // 按键语义（bridge_config.h 的最终表；方向映射只由 KEY_*_GPIO 三行决定）。
 // 2026-11-18 按键重分配：上/下拨短按切屏（只在 IDLE），中键短按“听/想”切换。
-// 2026-12-02 钓鱼模式：挂机时只有“中间短按退出”有效，其余全部忽略，
-// 防止钓鱼挂机时误触把对话状态机搅乱。
+// 2026-12-02 钓鱼模式：挂机时中间短按退出、上拨短按切收杆动作、
+// 下拨短按代抛一竿，其余全部忽略，防止误触把对话状态机搅乱。
 static void on_key_short(int idx) {
     if (fishing::Active()) {
         if (idx == 1) {
             ESP_LOGI(TAG, "key PRESS short: exit fishing");
             fishing::Exit();
+        } else if (idx == 0) {
+            // 钓鱼中短按上拨 = 收杆动作在"鼠标左键 / 键盘键"之间切换
+            ESP_LOGI(TAG, "key UP short: toggle reel action");
+            fishing::ToggleAction();
+        } else if (idx == 2) {
+            // 钓鱼中短按下拨 = 代抛一竿（自动循环关闭时的手动补抛）
+            ESP_LOGI(TAG, "key DOWN short: manual cast");
+            fishing::CastNow();
         }
         return;
     }
@@ -466,19 +474,35 @@ static void on_key_short(int idx) {
 static void on_key_long(int idx) {
     // 2026-12-02 钓鱼开关绑在“下拨长按”：
     // 钓鱼中下拨长按 = 退出（也可中间短按退出）；空闲时下拨长按 = 进钓鱼挂机。
-    // 钓鱼中其它长按一律忽略；对话中（非 IDLE）下拨长按仍是音量 -10（v5 行为）。
+    // 钓鱼中上拨长按 = 立刻试一次收杆动作；中间长按 = 挂机 <-> 标定 切换。
+    // 对话中（非 IDLE）下拨长按仍是音量 -10（v5 行为）。
     if (fishing::Active()) {
         if (idx == 2) {
             ESP_LOGI(TAG, "key DOWN long: exit fishing");
             fishing::Exit();
+        } else if (idx == 0) {
+            // 钓鱼中长按上拨 = 立刻试一次收杆动作（不等咬钩），确认点击进游戏。
+            ESP_LOGI(TAG, "key UP long: fire test reel action");
+            fishing::TestAction();
+        } else if (idx == 1) {
+            // 钓鱼中长按中间 = 挂机 <-> 标定 切换（看咬钩音主频用）。
+            ESP_LOGI(TAG, "key PRESS long: toggle calibration");
+            fishing::ToggleCalibration();
         }
         return;
     }
     if (idx == 2 && g_state == ST_IDLE) {
+#if BRIDGE_REEL_CALIBRATE
+        ESP_LOGI(TAG, "key DOWN long: enter fishing (calibrating)");
+        if (!fishing::Enter(fishing::Mode::kCalibrating)) {
+            ESP_LOGE(TAG, "fishing enter failed (BLE), keep normal mode");
+        }
+#else
         ESP_LOGI(TAG, "key DOWN long: enter fishing");
         if (!fishing::Enter(fishing::Mode::kOn)) {
             ESP_LOGE(TAG, "fishing enter failed (BLE), keep normal mode");
         }
+#endif
         return;
     }
     if (idx == 0) {

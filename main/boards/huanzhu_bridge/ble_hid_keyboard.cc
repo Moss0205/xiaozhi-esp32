@@ -29,6 +29,10 @@
 //   p_rpt = find_report(id, INPUT, &dev->protocol);  assert(p_rpt != NULL);
 // 主机若把 Protocol Mode 特征写成 BOOT(0)，而我们只声明了 report 模式的报告，
 // find_report 返回 NULL → assert 直接 abort。两份都声明就没有这条崩溃路径。
+//
+// 外加一份鼠标集合（Report ID = 2），给"左键抛竿/左键收杆"的玩法用。
+// 报告总数 = ID1 输入 + ID1 输出 + boot 键盘输入 + ID2 鼠标输入 = 4，
+// config.json 里 CONFIG_BT_NIMBLE_SVC_HID_MAX_RPTS 给 6 留余量。
 // ---------------------------------------------------------------------------
 static const uint8_t kReportMap[] = {
     // ---- 集合1：report 协议，Report ID = 1 ----
@@ -90,6 +94,40 @@ static const uint8_t kReportMap[] = {
     0x29, 0xFF,        //   Usage Maximum (255)
     0x81, 0x00,        //   Input (Data,Array)
     0xC0,              // End Collection
+
+    // ---- 集合3：鼠标（Report ID = 2）----
+    // 为什么要鼠标：钓鱼这类"左键抛竿、左键收杆"的玩法，键盘按键根本按不到 ——
+    // WoW 收杆是对浮标做一次左键交互。这里只声明按键位 + 相对位移三轴，
+    // 点击时位移发 0（不动光标，光标停在哪儿就点哪儿），只翻转按键位。
+    // 注意：这个集合没有 boot 变体，所以 BOOT 协议模式下不能发（见 ble_hid_mouse_click）。 
+    0x05, 0x01,        // Usage Page (Generic Desktop)
+    0x09, 0x02,        // Usage (Mouse)
+    0xA1, 0x01,        // Collection (Application)
+    0x85, 0x02,        //   Report ID (2)
+    0x09, 0x01,        //   Usage (Pointer)
+    0xA1, 0x00,        //   Collection (Physical)
+    0x05, 0x09,        //     Usage Page (Button)
+    0x19, 0x01,        //     Usage Minimum (Button 1)
+    0x29, 0x03,        //     Usage Maximum (Button 3)
+    0x15, 0x00,        //     Logical Minimum (0)
+    0x25, 0x01,        //     Logical Maximum (1)
+    0x95, 0x03,        //     Report Count (3)
+    0x75, 0x01,        //     Report Size (1)
+    0x81, 0x02,        //     Input (Data,Var,Abs)  : 左/右/中三键
+    0x95, 0x01,        //     Report Count (1)
+    0x75, 0x05,        //     Report Size (5)
+    0x81, 0x03,        //     Input (Const,Var,Abs) : 5 位填充
+    0x05, 0x01,        //     Usage Page (Generic Desktop)
+    0x09, 0x30,        //     Usage (X)
+    0x09, 0x31,        //     Usage (Y)
+    0x09, 0x38,        //     Usage (Wheel)
+    0x15, 0x81,        //     Logical Minimum (-127)
+    0x25, 0x7F,        //     Logical Maximum (127)
+    0x75, 0x08,        //     Report Size (8)
+    0x95, 0x03,        //     Report Count (3)
+    0x81, 0x06,        //     Input (Data,Var,Rel) : X/Y/滚轮相对位移
+    0xC0,              //   End Collection
+    0xC0,              // End Collection
 };
 
 // 键盘输入报告固定 8 字节：修饰键 / 保留 / 6 个 keycode
@@ -98,6 +136,17 @@ struct KbdReport {
     uint8_t reserved;
     uint8_t keys[6];
 };
+
+// 鼠标输入报告固定 4 字节：按键位 / X / Y / 滚轮
+struct MouseReport {
+    uint8_t buttons;
+    int8_t  x;
+    int8_t  y;
+    int8_t  wheel;
+};
+
+#define HID_REPORT_ID_KBD   1
+#define HID_REPORT_ID_MOUSE 2
 
 static esp_hidd_dev_t* s_dev = nullptr;
 static bool s_running = false;
@@ -341,7 +390,7 @@ bool ble_hid_send_key(uint8_t keycode, bool down) {
     }
 
     // report id 随协议模式走：BOOT 用 0（无 Report ID 的集合），REPORT 用 1
-    uint8_t report_id = (s_protocol_mode == ESP_HID_PROTOCOL_MODE_BOOT) ? 0 : 1;
+    uint8_t report_id = (s_protocol_mode == ESP_HID_PROTOCOL_MODE_BOOT) ? 0 : HID_REPORT_ID_KBD;
 
     esp_err_t err = esp_hidd_dev_input_set(s_dev, 0, report_id, (uint8_t*)&rpt, sizeof(rpt));
     if (err != ESP_OK) {
@@ -357,4 +406,44 @@ bool ble_hid_tap_key(uint8_t keycode, uint16_t hold_ms) {
     }
     vTaskDelay(pdMS_TO_TICKS(hold_ms > 0 ? hold_ms : 50));
     return ble_hid_send_key(keycode, false);
+}
+
+// ---------------------------------------------------------------------------
+// 鼠标
+// ---------------------------------------------------------------------------
+bool ble_hid_mouse_ready() {
+    if (s_dev == nullptr || !s_connected) {
+        return false;
+    }
+    // 鼠标集合没有 boot 变体。主机若把协议切到 BOOT，find_report(ID2, INPUT, BOOT)
+    // 会返回 NULL → nimble_hidd.c 里 assert 直接 abort。所以这里硬挡一道。
+    if (s_protocol_mode != ESP_HID_PROTOCOL_MODE_REPORT) {
+        ESP_LOGW(TAG, "protocol mode = BOOT, 鼠标报告发不出去（让主机切回 REPORT）");
+        return false;
+    }
+    return true;
+}
+
+static bool mouse_report(uint8_t buttons) {
+    MouseReport rpt;
+    memset(&rpt, 0, sizeof(rpt));
+    rpt.buttons = buttons;   // x/y/wheel 全 0：不动光标，点哪儿算哪儿
+    esp_err_t err = esp_hidd_dev_input_set(s_dev, 0, HID_REPORT_ID_MOUSE,
+                                           (uint8_t*)&rpt, sizeof(rpt));
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "mouse input_set rc=%d", err);
+        return false;
+    }
+    return true;
+}
+
+bool ble_hid_mouse_click(uint8_t button_mask, uint16_t hold_ms) {
+    if (!ble_hid_mouse_ready()) {
+        return false;
+    }
+    if (!mouse_report(button_mask)) {
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(hold_ms > 0 ? hold_ms : 40));
+    return mouse_report(0);   // 一定要发松开，否则主机的键位会卡在按下状态
 }

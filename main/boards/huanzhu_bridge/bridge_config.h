@@ -140,10 +140,17 @@
 #define BRIDGE_SUBTITLE_HOLD_MINUTES 3
 
 // ---------------- 钓鱼模式（咬钩自动收杆） ----------------
-// 检测目标频率：先钓鱼标定模式（Calibrating）跑一次，看串口 [spectrum]
-// 打印的 TOP5，把最强的那个填进来。WoW 咬钩音主频随音效版本约 800~2500Hz。
+// 检测频率：
+//   0        = 多频段自动模式（默认，免标定）
+//              同时盯 700/900/1200/1600/2000/2600Hz 六个频段，各自跟踪本底，
+//              任意一个相对突起 + 总能量抬起就触发。覆盖 WoW 各版本咬钩音主频。
+//              WoW 咬钩音随音效版本约 800~2500Hz，这个集合能盖住。
+//   具体数字 = 单频点模式。先按下面"标定"跑一次，把 [spectrum] 里最强的那个填进来
+//              （例如 1500）。单频点最不容易误触，适合周围有音乐/说话的环境。
+// 标定方法：BRIDGE_REEL_CALIBRATE=1 构建，或钓鱼中长按中间切到标定模式，
+//           抛竿后看串口 [spectrum] 的 TOP5，记下咬钩那一刻最强的频点。
 #ifndef BRIDGE_REEL_TARGET_HZ
-#define BRIDGE_REEL_TARGET_HZ 1000
+#define BRIDGE_REEL_TARGET_HZ 0
 #endif
 // 触发冷却：命中一次后的静默期，防止一声叮咚连放
 #ifndef BRIDGE_REEL_COOLDOWN_MS
@@ -171,7 +178,60 @@
 #define BRIDGE_REEL_LONG_TAIL_PROB 0.10f
 #endif
 
-// ---- 收杆按键 ----
+// ---- 自动抛竿（全挂机循环） ----
+// 1 = 收杆后自动抛下一竿（默认）。抛竿动作 = 按 BRIDGE_REEL_CAST_KEY。
+//     游戏侧唯一要求：**把"钓鱼"技能拖到动作条 1 号格**（默认键位数字 1）。
+//     抛竿走键盘键、不碰光标 —— 光标全程停在浮标落点上等收杆。
+// 0 = 只自动收杆，每竿自己抛；钓鱼中【短按下拨】可让板子代抛一竿。
+#ifndef BRIDGE_REEL_AUTO_CAST
+#define BRIDGE_REEL_AUTO_CAST 1
+#endif
+// 抛竿用的键（HID Usage）：0x1E = 数字 1，0x1F = 2，0x14 = Q。
+// 游戏里把钓鱼技能放在哪个动作条格位，这里就填对应的键。
+#ifndef BRIDGE_REEL_CAST_KEY
+#define BRIDGE_REEL_CAST_KEY 0x1E   // 键盘 1
+#endif
+#ifndef BRIDGE_REEL_CAST_HOLD_MS
+#define BRIDGE_REEL_CAST_HOLD_MS 60
+#endif
+// 进钓鱼模式后多少 ms 抛第一竿（给你切回游戏窗口留时间）
+#ifndef BRIDGE_REEL_FIRST_CAST_MS
+#define BRIDGE_REEL_FIRST_CAST_MS 4000
+#endif
+// 收杆 → 下一竿之间的拟人间隔（同一套三角分布+长尾逻辑）
+#ifndef BRIDGE_REEL_RECAST_MIN_MS
+#define BRIDGE_REEL_RECAST_MIN_MS 1200
+#endif
+#ifndef BRIDGE_REEL_RECAST_MAX_MS
+#define BRIDGE_REEL_RECAST_MAX_MS 3500
+#endif
+// 抛竿后没听到咬钩音多久强制重抛。WoW 单次钓鱼最长约 30s（跑鱼后浮标消失），
+// 35s = 30s + 余量。AUTO_CAST=0 时只打日志提醒、不代抛。
+#ifndef BRIDGE_REEL_CAST_TIMEOUT_MS
+#define BRIDGE_REEL_CAST_TIMEOUT_MS 35000
+#endif
+
+// ---- 标定模式开关 ----
+// 1 = 下拨长按进入"标定模式"：只扫频、每 5 秒打一行 [spectrum] TOP5，不发任何动作。
+//     用它把 BRIDGE_REEL_TARGET_HZ 填准，填完改回 0 重新构建。
+#ifndef BRIDGE_REEL_CALIBRATE
+#define BRIDGE_REEL_CALIBRATE 0
+#endif
+
+// ---- 收杆动作：鼠标左键 还是 键盘按键 ----
+// 1 = 鼠标左键单击（默认）。钓鱼是"左键抛竿、左键收杆"的玩法就走这条：
+//     WoW 收杆本质是对浮标做一次左键交互，键盘按键根本按不到。
+//     挂机前把光标停在浮标上；幻珠不会移动光标，光标在哪儿就点哪儿。
+// 0 = 键盘按键（用下面的 BRIDGE_REEL_KEY_CODE），适合把"与目标互动"绑到键位的人。
+#ifndef BRIDGE_REEL_USE_MOUSE
+#define BRIDGE_REEL_USE_MOUSE 1
+#endif
+// 鼠标按下的保持时长。40ms 足够被 WoW 识别；太短（<15ms）客户端可能丢点击。
+#ifndef BRIDGE_REEL_CLICK_HOLD_MS
+#define BRIDGE_REEL_CLICK_HOLD_MS 40
+#endif
+
+// ---- 键盘收杆键（BRIDGE_REEL_USE_MOUSE = 0 时才用）----
 // HID Usage ID（不是 ASCII）：空格 = 0x2C，F = 0x09，E = 0x08，1 = 0x1E，2 = 0x1F。
 // 游戏里把"与目标互动 / 拾取"绑到这个键就行；改这边等于换键，不用动代码。
 #ifndef BRIDGE_REEL_KEY_CODE
